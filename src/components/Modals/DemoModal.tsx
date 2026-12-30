@@ -148,6 +148,8 @@ const createSecurityChallenge = (prev?: SecurityChallenge): SecurityChallenge =>
   return { a: 3, b: 5, op: '×', answer: 15 };
 };
 
+const IS_DEMO_SUBMIT_DISABLED = true;
+
 export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
   const [step, setStep] = useState<'form' | 'success'>('form');
   const [submitting, setSubmitting] = useState(false);
@@ -255,6 +257,7 @@ export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (IS_DEMO_SUBMIT_DISABLED) return;
     setErrorMessage(null);
 
     // Basic client validation
@@ -731,9 +734,10 @@ export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
               {/* Submit Button */}
               <div className="pt-2">
                 <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#FF5733] via-[#FF6247] to-[#EA5843] text-white font-black text-sm shadow-coral-glow hover:shadow-lg transition-all active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                  type="button"
+                  disabled={IS_DEMO_SUBMIT_DISABLED || submitting}
+                  aria-disabled="true"
+                  className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#FF5733] via-[#FF6247] to-[#EA5843] text-white font-black text-sm shadow-coral-glow transition-all flex items-center justify-center gap-2 cursor-not-allowed disabled:opacity-60 select-none"
                 >
                   {submitting ? (
                     <>
