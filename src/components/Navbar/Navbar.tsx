@@ -67,9 +67,9 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenDemoModal }) => {
             </div>
           </div>
           <div className="flex items-center gap-4 text-slate-300">
-            <a href="tel:+918001234567" className="flex items-center gap-1.5 hover:text-brand-coral transition-colors">
+            <a href="tel:+91-7023318111" className="flex items-center gap-1.5 hover:text-brand-coral transition-colors">
               <PhoneCall className="w-3 h-3 text-brand-coral" />
-              <span>Helpline: 1800-123-4567</span>
+              <span>Helpline: +91-7023318111</span>
             </a>
             <span className="text-slate-700">|</span>
             <a href="/#portal" className="text-brand-coral hover:text-brand-coral-hover font-semibold flex items-center gap-1">

@@ -71,6 +71,26 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // 1b. Security Math Check Verification (when submitted from DemoModal)
+    if (body.securityCheck !== undefined) {
+      const sc = body.securityCheck;
+      const a = Number(sc?.a);
+      const b = Number(sc?.b);
+      const op = sc?.operator;
+      const answer = Number(sc?.answer);
+      const validOperands =
+        Number.isInteger(a) && a >= 1 && a <= 20 &&
+        Number.isInteger(b) && b >= 1 && b <= 20;
+      const expected = op === '×' ? a * b : op === '+' ? a + b : NaN;
+
+      if (!validOperands || !Number.isFinite(answer) || answer !== expected) {
+        return NextResponse.json(
+          { error: 'Security check verification failed. Please solve the math check and try again.' },
+          { status: 400 }
+        );
+      }
+    }
+
     // 2. In-Memory Rate Limiting
     const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown-ip';
     const emailKey = businessEmail ? String(businessEmail).toLowerCase().trim() : clientIp;

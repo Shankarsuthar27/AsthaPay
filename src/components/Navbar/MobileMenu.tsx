@@ -286,11 +286,11 @@ export const MobileMenu: React.FC<MobileMenuProps> = ({ isOpen, onClose, onOpenD
 
             <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
               <a
-                href="tel:+918001234567"
+                href="tel:+91-7023318111"
                 className="flex items-center gap-1 hover:text-[#0A1931] transition-colors font-medium"
               >
                 <Phone className="w-3 h-3 text-[#FF5733]" />
-                <span>1800-123-4567</span>
+                <span>+91-7023318111</span>
               </a>
               <span className="flex items-center gap-1 text-emerald-600 font-semibold">
                 <ShieldCheck className="w-3 h-3" /> PCI-DSS L1

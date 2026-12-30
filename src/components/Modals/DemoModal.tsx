@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
   X, 
   Sparkles, 
@@ -17,7 +17,8 @@ import {
   ExternalLink,
   Download,
   Layers,
-  ChevronDown
+  ChevronDown,
+  RefreshCw
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -125,6 +126,28 @@ export const PLANS_CONFIG = [
   },
 ];
 
+type SecurityOperator = '×' | '+';
+
+interface SecurityChallenge {
+  a: number;
+  b: number;
+  op: SecurityOperator;
+  answer: number;
+}
+
+const createSecurityChallenge = (prev?: SecurityChallenge): SecurityChallenge => {
+  for (let i = 0; i < 6; i++) {
+    const op: SecurityOperator = Math.random() < 0.6 ? '×' : '+';
+    const a = Math.floor(Math.random() * 8) + 2; // 2..9
+    const b = Math.floor(Math.random() * 8) + 2; // 2..9
+    const answer = op === '×' ? a * b : a + b;
+    if (!prev || prev.a !== a || prev.b !== b || prev.op !== op) {
+      return { a, b, op, answer };
+    }
+  }
+  return { a: 3, b: 5, op: '×', answer: 15 };
+};
+
 export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
   const [step, setStep] = useState<'form' | 'success'>('form');
   const [submitting, setSubmitting] = useState(false);
@@ -137,6 +160,16 @@ export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
   const [phoneDigits, setPhoneDigits] = useState('');
   const [honeypot, setHoneypot] = useState('');
 
+  const [securityChallenge, setSecurityChallenge] = useState<SecurityChallenge>({
+    a: 3,
+    b: 5,
+    op: '×',
+    answer: 15,
+  });
+  const [securityAnswer, setSecurityAnswer] = useState('');
+  const [securityError, setSecurityError] = useState<string | null>(null);
+  const securityInputRef = useRef<HTMLInputElement>(null);
+
   const [selectedPlan, setSelectedPlan] = useState<'Basic' | 'Advanced' | 'Pro' | 'Custom'>('Advanced');
 
   const [formData, setFormData] = useState({
@@ -148,6 +181,20 @@ export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
     selectedServices: [...BASIC_SERVICES, ...ADVANCED_SERVICES], // 14 services by default (Advanced Plan)
     additionalRequirements: '',
   });
+
+  const handleRefreshSecurityCheck = useCallback(() => {
+    setSecurityChallenge((prev) => createSecurityChallenge(prev));
+    setSecurityAnswer('');
+    setSecurityError(null);
+  }, []);
+
+  useEffect(() => {
+    if (isOpen) {
+      setSecurityChallenge((prev) => createSecurityChallenge(prev));
+      setSecurityAnswer('');
+      setSecurityError(null);
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -229,6 +276,21 @@ export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
       return;
     }
 
+    const trimmedSecurityAnswer = securityAnswer.trim();
+    if (!trimmedSecurityAnswer) {
+      setSecurityError('Please solve the security check.');
+      setErrorMessage('Please complete the security check.');
+      securityInputRef.current?.focus();
+      return;
+    }
+    if (Number(trimmedSecurityAnswer) !== securityChallenge.answer) {
+      setSecurityError('Incorrect answer. Please try again.');
+      setErrorMessage('Incorrect security check answer. Please try again.');
+      securityInputRef.current?.focus();
+      return;
+    }
+
+    setSecurityError(null);
     setSubmitting(true);
 
     try {
@@ -248,6 +310,12 @@ export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
           selectedPlan: `${selectedPlan} Plan`,
           selectedServices: formData.selectedServices,
           additionalRequirements: formData.additionalRequirements.trim(),
+          securityCheck: {
+            a: securityChallenge.a,
+            b: securityChallenge.b,
+            operator: securityChallenge.op,
+            answer: Number(trimmedSecurityAnswer),
+          },
           honeypot: honeypot || undefined,
         }),
       });
@@ -283,6 +351,8 @@ export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
   const handleResetAndClose = () => {
     setStep('form');
     setErrorMessage(null);
+    setSecurityError(null);
+    setSecurityAnswer('');
     setEmailStatus(null);
     setConfirmationMessage(null);
     onClose();
@@ -600,6 +670,62 @@ export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
                   onChange={(e) => setFormData({ ...formData, additionalRequirements: e.target.value })}
                   className="w-full p-2.5 rounded-xl border border-slate-200 text-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-[#FF5733]/20 focus:border-[#FF5733] bg-slate-50/50 focus:bg-white resize-none"
                 />
+              </div>
+
+              {/* Security Check Box */}
+              <div>
+                <div
+                  className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 px-4 sm:px-5 py-3 rounded-2xl border transition-colors ${
+                    securityError
+                      ? 'bg-red-50/40 border-red-200'
+                      : 'bg-slate-50/70 border-slate-200'
+                  }`}
+                >
+                  <label
+                    htmlFor="demo-security-check-input"
+                    className="font-mono text-xs sm:text-sm font-bold tracking-wider text-slate-900 select-none"
+                  >
+                    SECURITY CHECK: {securityChallenge.a} {securityChallenge.op} {securityChallenge.b} =
+                  </label>
+
+                  <div className="flex items-center gap-2.5 shrink-0 ml-auto">
+                    <input
+                      id="demo-security-check-input"
+                      ref={securityInputRef}
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={4}
+                      aria-label="Security check answer"
+                      value={securityAnswer}
+                      onChange={(e) => {
+                        const digitsOnly = e.target.value.replace(/\D/g, '');
+                        setSecurityAnswer(digitsOnly);
+                        if (securityError) setSecurityError(null);
+                        if (errorMessage) setErrorMessage(null);
+                      }}
+                      className={`w-20 sm:w-24 h-10 px-3 rounded-xl border bg-white text-center font-mono text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 transition-all ${
+                        securityError
+                          ? 'border-red-400 focus:ring-red-200 focus:border-red-500'
+                          : 'border-slate-200 focus:ring-[#FF5733]/20 focus:border-[#FF5733]'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleRefreshSecurityCheck}
+                      aria-label="Refresh security check"
+                      title="Generate a new security check"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 active:scale-95 transition-all cursor-pointer shrink-0"
+                    >
+                      <RefreshCw className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+                {securityError && (
+                  <p className="mt-1.5 text-[11px] font-semibold text-red-600 px-1">
+                    {securityError}
+                  </p>
+                )}
               </div>
 
               {/* Submit Button */}
