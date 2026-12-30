@@ -8,16 +8,13 @@ import {
   Mail, 
   ShieldCheck, 
   ArrowRight, 
-  AlertCircle, 
-  CheckCircle2, 
-  Sparkles,
-  Zap
+  AlertCircle
 } from 'lucide-react';
 import Link from 'next/link';
 
 export default function AdminLoginPage() {
   const router = useRouter();
-  const { adminUser, loginWithEmail, loginWithGoogle, loginAsDemo, error: authError } = useAuth();
+  const { adminUser, loginWithEmail, error: authError } = useAuth();
   
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -44,25 +41,6 @@ export default function AdminLoginPage() {
     } finally {
       setIsLoading(false);
     }
-  };
-
-  const handleGoogleLogin = async () => {
-    setLocalError(null);
-    setIsLoading(true);
-
-    try {
-      await loginWithGoogle();
-      router.replace('/admin');
-    } catch (err: unknown) {
-      setLocalError(err instanceof Error ? err.message : 'Google authentication failed');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleDemoLogin = () => {
-    loginAsDemo();
-    router.replace('/admin');
   };
 
   return (
@@ -112,7 +90,7 @@ export default function AdminLoginPage() {
                 <input
                   type="email"
                   required
-                  placeholder="admin@asthapay.com"
+                  placeholder="info@asthasoftindia.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#061426] border border-slate-700/80 text-white placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-[#FF5733]/40 focus:border-[#FF5733] transition-all"
@@ -146,59 +124,6 @@ export default function AdminLoginPage() {
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
-
-          {/* Divider */}
-          <div className="relative my-6">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-slate-700/70"></div>
-            </div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-[#0B1E38] px-3 text-slate-500 font-semibold tracking-wider">
-                Or Continue With
-              </span>
-            </div>
-          </div>
-
-          {/* Alternative Logins */}
-          <div className="space-y-3">
-            {/* Google Login */}
-            <button
-              onClick={handleGoogleLogin}
-              disabled={isLoading}
-              type="button"
-              className="w-full py-2.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-slate-700 text-white font-medium text-xs sm:text-sm flex items-center justify-center gap-2.5 transition-all disabled:opacity-50"
-            >
-              <svg className="w-4 h-4" viewBox="0 0 24 24">
-                <path
-                  fill="#EA4335"
-                  d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.9C6.2 7.3 8.8 5 12 5z"
-                />
-                <path
-                  fill="#4285F4"
-                  d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.6h6.5c-.3 1.5-1.2 2.8-2.5 3.6l3.8 3c2.2-2.1 3.7-5.1 3.7-8.9z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.3 14.7c-.2-.7-.4-1.5-.4-2.7s.2-2 .4-2.7L1.6 6.4C.6 8.3 0 10.1 0 12s.6 3.7 1.6 5.6l3.7-2.9z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 23c3.2 0 6-1.1 8-3l-3.8-3c-1.1.7-2.5 1.2-4.2 1.2-3.2 0-5.8-2.2-6.7-5.3L1.6 16C3.5 19.8 7.4 23 12 23z"
-                />
-              </svg>
-              <span>Sign In with Google</span>
-            </button>
-
-            {/* Quick Demo Access (For Testing/Development) */}
-            <button
-              onClick={handleDemoLogin}
-              type="button"
-              className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500/10 to-teal-500/10 hover:from-emerald-500/20 hover:to-teal-500/20 border border-emerald-500/30 text-emerald-400 font-semibold text-xs flex items-center justify-center gap-2 transition-all group"
-            >
-              <Zap className="w-4 h-4 text-emerald-400 group-hover:scale-110 transition-transform" />
-              <span>Instant Demo Admin Access (1-Click)</span>
-            </button>
-          </div>
 
           {/* Security Note */}
           <div className="mt-6 pt-5 border-t border-slate-800 text-center">
