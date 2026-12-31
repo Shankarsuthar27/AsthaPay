@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { synthesizeProposal } from '@/lib/proposalEngine';
 import { sendProposalEmail } from '@/lib/emailService';
 import { adminDb } from '@/lib/firebaseAdmin';
+import { verifyEmailVerificationToken } from '@/lib/emailOtp';
 
 // In-memory rate limiter: max 5 submissions per 15 minutes per IP/email
 const rateLimitMap = new Map<string, { count: number; firstAttempt: number }>();
@@ -109,6 +110,15 @@ export async function POST(req: NextRequest) {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!businessEmail || !emailRegex.test(String(businessEmail).trim())) {
       return NextResponse.json({ error: 'A valid business email address is required.' }, { status: 400 });
+    }
+
+    const normalizedEmail = String(businessEmail).trim().toLowerCase();
+    const requiresEmailOtp = body.source === 'demo-modal' || body.emailVerificationToken !== undefined;
+    if (requiresEmailOtp && !verifyEmailVerificationToken(body.emailVerificationToken, normalizedEmail)) {
+      return NextResponse.json(
+        { error: 'Please verify your business email with OTP before submitting.' },
+        { status: 400 }
+      );
     }
 
     const sanitizedPhone = String(mobileNumber || '').replace(/[^\d+ ]/g, '').trim();

@@ -18,7 +18,9 @@ import {
   Download,
   Layers,
   ChevronDown,
-  RefreshCw
+  RefreshCw,
+  MailCheck,
+  KeyRound
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -148,8 +150,6 @@ const createSecurityChallenge = (prev?: SecurityChallenge): SecurityChallenge =>
   return { a: 3, b: 5, op: '×', answer: 15 };
 };
 
-const IS_DEMO_SUBMIT_DISABLED = true;
-
 export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
   const [step, setStep] = useState<'form' | 'success'>('form');
   const [submitting, setSubmitting] = useState(false);
@@ -172,6 +172,18 @@ export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
   const [securityError, setSecurityError] = useState<string | null>(null);
   const securityInputRef = useRef<HTMLInputElement>(null);
 
+  const [otpCode, setOtpCode] = useState('');
+  const [otpChallengeToken, setOtpChallengeToken] = useState<string | null>(null);
+  const [otpTargetEmail, setOtpTargetEmail] = useState<string | null>(null);
+  const [emailVerificationToken, setEmailVerificationToken] = useState<string | null>(null);
+  const [verifiedEmail, setVerifiedEmail] = useState<string | null>(null);
+  const [sendingOtp, setSendingOtp] = useState(false);
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [otpNotice, setOtpNotice] = useState<string | null>(null);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const otpInputRef = useRef<HTMLInputElement>(null);
+
   const [selectedPlan, setSelectedPlan] = useState<'Basic' | 'Advanced' | 'Pro' | 'Custom'>('Advanced');
 
   const [formData, setFormData] = useState({
@@ -184,6 +196,19 @@ export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
     additionalRequirements: '',
   });
 
+  const normalizedBusinessEmail = formData.businessEmail.trim().toLowerCase();
+  const isEmailFormatValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedBusinessEmail);
+  const isEmailVerified = Boolean(
+    emailVerificationToken &&
+      verifiedEmail &&
+      normalizedBusinessEmail === verifiedEmail
+  );
+  const hasActiveOtpForCurrentEmail = Boolean(
+    otpChallengeToken &&
+      otpTargetEmail &&
+      normalizedBusinessEmail === otpTargetEmail
+  );
+
   const handleRefreshSecurityCheck = useCallback(() => {
     setSecurityChallenge((prev) => createSecurityChallenge(prev));
     setSecurityAnswer('');
@@ -191,10 +216,26 @@ export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
   }, []);
 
   useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => {
+      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
+
+  useEffect(() => {
     if (isOpen) {
       setSecurityChallenge((prev) => createSecurityChallenge(prev));
       setSecurityAnswer('');
       setSecurityError(null);
+      setOtpCode('');
+      setOtpChallengeToken(null);
+      setOtpTargetEmail(null);
+      setEmailVerificationToken(null);
+      setVerifiedEmail(null);
+      setOtpError(null);
+      setOtpNotice(null);
+      setResendCooldown(0);
     }
   }, [isOpen]);
 
@@ -255,9 +296,100 @@ export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
     setFormData((prev) => ({ ...prev, selectedServices: [...BASIC_SERVICES] }));
   };
 
+  const handleSendOtp = async () => {
+    setOtpError(null);
+    setOtpNotice(null);
+    setErrorMessage(null);
+
+    if (!isEmailFormatValid) {
+      setOtpError('Please enter a valid business email address above first.');
+      return;
+    }
+
+    setSendingOtp(true);
+    try {
+      const res = await fetch('/api/demo-requests/otp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: normalizedBusinessEmail }),
+      });
+
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        if (typeof data?.retryAfterSeconds === 'number') {
+          setResendCooldown(data.retryAfterSeconds);
+        }
+        throw new Error(data?.error || 'Failed to send verification OTP.');
+      }
+
+      setOtpChallengeToken(data.otpChallengeToken);
+      setOtpTargetEmail(normalizedBusinessEmail);
+      setEmailVerificationToken(null);
+      setVerifiedEmail(null);
+      setOtpCode('');
+      setOtpNotice(data?.message || `6-digit OTP sent to ${normalizedBusinessEmail}.`);
+      setResendCooldown(typeof data?.cooldownSeconds === 'number' ? data.cooldownSeconds : 59);
+
+      setTimeout(() => {
+        otpInputRef.current?.focus();
+      }, 50);
+    } catch (err: unknown) {
+      setOtpError(err instanceof Error ? err.message : 'Unable to send OTP. Please try again.');
+    } finally {
+      setSendingOtp(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    setOtpError(null);
+    setErrorMessage(null);
+
+    if (!hasActiveOtpForCurrentEmail || !otpChallengeToken) {
+      setOtpError('Please click Send OTP first.');
+      return;
+    }
+
+    const cleanOtp = otpCode.trim();
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      setOtpError('Please enter the 6-digit OTP code sent to your email.');
+      otpInputRef.current?.focus();
+      return;
+    }
+
+    setVerifyingOtp(true);
+    try {
+      const res = await fetch('/api/demo-requests/otp/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: normalizedBusinessEmail,
+          otp: cleanOtp,
+          otpChallengeToken,
+        }),
+      });
+
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(data?.error || 'OTP verification failed. Please try again.');
+      }
+
+      setEmailVerificationToken(data.emailVerificationToken);
+      setVerifiedEmail(normalizedBusinessEmail);
+      setOtpChallengeToken(null);
+      setOtpTargetEmail(null);
+      setOtpCode('');
+      setOtpError(null);
+      setOtpNotice(null);
+      setResendCooldown(0);
+    } catch (err: unknown) {
+      setOtpError(err instanceof Error ? err.message : 'Invalid OTP code.');
+    } finally {
+      setVerifyingOtp(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (IS_DEMO_SUBMIT_DISABLED) return;
     setErrorMessage(null);
 
     // Basic client validation
@@ -267,6 +399,11 @@ export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
     }
     if (!formData.businessEmail.trim() || !formData.businessEmail.includes('@')) {
       setErrorMessage('Please enter a valid business email address.');
+      return;
+    }
+    if (!isEmailVerified || !emailVerificationToken) {
+      setOtpError('Please verify your business email with OTP before submitting.');
+      setErrorMessage('Please verify your business email with OTP before submitting.');
       return;
     }
     const cleanDigits = phoneDigits.replace(/\D/g, '');
@@ -313,6 +450,8 @@ export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
           selectedPlan: `${selectedPlan} Plan`,
           selectedServices: formData.selectedServices,
           additionalRequirements: formData.additionalRequirements.trim(),
+          emailVerificationToken,
+          source: 'demo-modal',
           securityCheck: {
             a: securityChallenge.a,
             b: securityChallenge.b,
@@ -356,6 +495,14 @@ export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
     setErrorMessage(null);
     setSecurityError(null);
     setSecurityAnswer('');
+    setOtpCode('');
+    setOtpChallengeToken(null);
+    setOtpTargetEmail(null);
+    setEmailVerificationToken(null);
+    setVerifiedEmail(null);
+    setOtpError(null);
+    setOtpNotice(null);
+    setResendCooldown(0);
     setEmailStatus(null);
     setConfirmationMessage(null);
     onClose();
@@ -486,7 +633,23 @@ export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
                       required
                       placeholder="vikram@malhotrapay.in"
                       value={formData.businessEmail}
-                      onChange={(e) => setFormData({ ...formData, businessEmail: e.target.value })}
+                      onChange={(e) => {
+                        const nextEmail = e.target.value;
+                        const nextNormalized = nextEmail.trim().toLowerCase();
+                        setFormData({ ...formData, businessEmail: nextEmail });
+                        if (verifiedEmail && nextNormalized !== verifiedEmail) {
+                          setVerifiedEmail(null);
+                          setEmailVerificationToken(null);
+                        }
+                        if (otpTargetEmail && nextNormalized !== otpTargetEmail) {
+                          setOtpChallengeToken(null);
+                          setOtpTargetEmail(null);
+                          setOtpCode('');
+                          setResendCooldown(0);
+                        }
+                        if (otpError) setOtpError(null);
+                        if (otpNotice) setOtpNotice(null);
+                      }}
                       className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-200 text-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-[#FF5733]/20 focus:border-[#FF5733] bg-slate-50/50 focus:bg-white transition-all font-medium"
                     />
                   </div>
@@ -508,6 +671,130 @@ export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
                   </div>
                 </div>
               </div>
+
+              {/* Verify Email with OTP Section */}
+              {isEmailVerified ? (
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-emerald-900">
+                        Email Verified via OTP
+                      </p>
+                      <p className="text-[11px] text-emerald-700 truncate">
+                        {verifiedEmail}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full bg-white text-emerald-700 border border-emerald-200 text-[10px] font-bold uppercase tracking-wide shrink-0">
+                    Verified
+                  </span>
+                </div>
+              ) : (
+                <div
+                  className={`rounded-2xl border p-3.5 space-y-2.5 transition-colors ${
+                    otpError
+                      ? 'border-red-200 bg-red-50/40'
+                      : 'border-slate-200 bg-slate-50/80'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <MailCheck className="w-4 h-4 text-[#FF5733] shrink-0" />
+                        <span className="text-xs font-bold text-slate-800">
+                          Verify Business Email (OTP) *
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {hasActiveOtpForCurrentEmail
+                          ? `Enter the 6-digit OTP sent to ${otpTargetEmail}`
+                          : isEmailFormatValid
+                          ? `Send a 6-digit verification OTP to ${normalizedBusinessEmail}`
+                          : 'Enter your Business Email above, then click Send OTP'}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleSendOtp}
+                      disabled={sendingOtp || !isEmailFormatValid || resendCooldown > 0}
+                      className="px-3.5 py-2 rounded-xl bg-[#071F48] hover:bg-[#0c2b61] text-white text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {sendingOtp ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Sending...</span>
+                        </>
+                      ) : resendCooldown > 0 ? (
+                        <span>Resend in {resendCooldown}s</span>
+                      ) : hasActiveOtpForCurrentEmail ? (
+                        <span>Resend OTP</span>
+                      ) : (
+                        <span>Send OTP</span>
+                      )}
+                    </button>
+                  </div>
+
+                  {hasActiveOtpForCurrentEmail && (
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <div className="relative flex-1">
+                        <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                        <input
+                          ref={otpInputRef}
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          maxLength={6}
+                          autoComplete="one-time-code"
+                          placeholder="Enter 6-digit OTP"
+                          value={otpCode}
+                          onChange={(e) => {
+                            const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
+                            setOtpCode(digits);
+                            if (otpError) setOtpError(null);
+                            if (errorMessage) setErrorMessage(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void handleVerifyOtp();
+                            }
+                          }}
+                          className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-white font-mono text-sm font-bold tracking-[0.2em] text-slate-900 placeholder:font-sans placeholder:tracking-normal placeholder:font-normal placeholder:text-xs focus:outline-none focus:ring-2 focus:ring-[#FF5733]/20 focus:border-[#FF5733] transition-all"
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleVerifyOtp}
+                        disabled={verifyingOtp || otpCode.trim().length !== 6}
+                        className="px-4 py-2 rounded-xl bg-[#FF5733] hover:bg-[#E03E1D] text-white text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {verifyingOtp ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Verifying...</span>
+                          </>
+                        ) : (
+                          <span>Verify OTP</span>
+                        )}
+                      </button>
+                    </div>
+                  )}
+
+                  {otpError && (
+                    <p className="text-[11px] font-semibold text-red-600">
+                      {otpError}
+                    </p>
+                  )}
+                  {!otpError && otpNotice && (
+                    <p className="text-[11px] font-semibold text-emerald-700">
+                      {otpNotice}
+                    </p>
+                  )}
+                </div>
+              )}
 
               {/* Partnership Model Selection */}
               <div>
@@ -734,10 +1021,13 @@ export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
               {/* Submit Button */}
               <div className="pt-2">
                 <button
-                  type="button"
-                  disabled={IS_DEMO_SUBMIT_DISABLED || submitting}
-                  aria-disabled="true"
-                  className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#FF5733] via-[#FF6247] to-[#EA5843] text-white font-black text-sm shadow-coral-glow transition-all flex items-center justify-center gap-2 cursor-not-allowed disabled:opacity-60 select-none"
+                  type="submit"
+                  disabled={!isEmailVerified || submitting}
+                  className={`w-full py-3.5 rounded-xl bg-gradient-to-r from-[#FF5733] via-[#FF6247] to-[#EA5843] text-white font-black text-sm shadow-coral-glow transition-all flex items-center justify-center gap-2 ${
+                    !isEmailVerified || submitting
+                      ? 'opacity-50 cursor-not-allowed'
+                      : 'hover:shadow-lg active:scale-[0.98] cursor-pointer'
+                  }`}
                 >
                   {submitting ? (
                     <>
@@ -751,6 +1041,11 @@ export const DemoModal: React.FC<DemoModalProps> = ({ isOpen, onClose }) => {
                     </>
                   )}
                 </button>
+                {!isEmailVerified && (
+                  <p className="text-center text-[11px] font-semibold text-amber-700 mt-1.5">
+                    Verify your Business Email via OTP above to submit your demo request.
+                  </p>
+                )}
               </div>
 
               {/* Trust Subtext */}
