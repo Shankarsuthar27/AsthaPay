@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { synthesizeProposal } from '@/lib/proposalEngine';
 import { sendProposalEmail } from '@/lib/emailService';
 import { adminDb } from '@/lib/firebaseAdmin';
-import { verifyEmailVerificationToken } from '@/lib/emailOtp';
+import { verifyEmailVerificationToken, consumeEmailVerificationToken } from '@/lib/emailOtp';
 
 // In-memory rate limiter: max 5 submissions per 15 minutes per IP/email
 const rateLimitMap = new Map<string, { count: number; firstAttempt: number }>();
@@ -112,12 +112,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'A valid business email address is required.' }, { status: 400 });
     }
 
+    // Hard rule: email MUST be verified via OTP before a proposal can be generated or sent
     const normalizedEmail = String(businessEmail).trim().toLowerCase();
-    const requiresEmailOtp = body.source === 'demo-modal' || body.emailVerificationToken !== undefined;
-    if (requiresEmailOtp && !verifyEmailVerificationToken(body.emailVerificationToken, normalizedEmail)) {
+    if (!verifyEmailVerificationToken(body.emailVerificationToken, normalizedEmail)) {
       return NextResponse.json(
-        { error: 'Please verify your business email with OTP before submitting.' },
-        { status: 400 }
+        { error: 'Please verify your business email with OTP before submitting. Proposals cannot be sent to unverified emails.' },
+        { status: 403 }
       );
     }
 
@@ -156,6 +156,13 @@ export async function POST(req: NextRequest) {
     const cleanCompany = companyName ? String(companyName).replace(/[<>]/g, '').trim() : `${cleanFullName}'s Network`;
     const cleanEmail = String(businessEmail).trim().toLowerCase();
     const cleanNotes = additionalRequirements ? String(additionalRequirements).replace(/[<>]/g, '').trim() : undefined;
+
+    if (!consumeEmailVerificationToken(body.emailVerificationToken, cleanEmail)) {
+      return NextResponse.json(
+        { error: 'Email verification expired or already used. Please verify your email with OTP again.' },
+        { status: 403 }
+      );
+    }
 
     // 4. Synthesize Personalized Proposal via Analysis Engine
     const proposal = synthesizeProposal({
@@ -218,6 +225,7 @@ export async function POST(req: NextRequest) {
           additional_requirements: cleanNotes || null,
           proposal_content: proposal,
           proposal_pdf_url: pdfDownloadUrl,
+          email_verified: true,
           email_status: emailStatus,
           proposal_status: proposalStatus,
           internal_notes: null,
@@ -241,6 +249,7 @@ export async function POST(req: NextRequest) {
           additionalRequirements: cleanNotes || null,
           proposalContent: proposal,
           proposalPdfUrl: pdfDownloadUrl,
+          emailVerified: true,
           proposalStatus,
           emailStatus,
           status: 'new',

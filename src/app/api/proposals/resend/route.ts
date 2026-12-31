@@ -5,6 +5,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { sendProposalEmail } from '@/lib/emailService';
 import { GeneratedProposal } from '@/types/admin';
 import { adminDb } from '@/lib/firebaseAdmin';
+import { getAdminSessionFromRequest } from '@/lib/adminSession';
+import { verifyEmailVerificationToken } from '@/lib/emailOtp';
 
 export async function POST(req: NextRequest) {
   try {
@@ -34,6 +36,15 @@ export async function POST(req: NextRequest) {
 
     if (body.email && proposal.client) {
       proposal.client.businessEmail = body.email;
+    }
+
+    const recipientEmail = String(proposal.client?.businessEmail || body.email || '').trim().toLowerCase();
+    const adminSession = getAdminSessionFromRequest(req);
+    if (!adminSession && !verifyEmailVerificationToken(body.emailVerificationToken, recipientEmail)) {
+      return NextResponse.json(
+        { error: 'Email verification via OTP or admin sign-in is required before sending a proposal.' },
+        { status: 403 }
+      );
     }
 
     // Attempt email dispatch (supports plain text, HTML, or both, defaults to both)

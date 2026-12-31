@@ -4,9 +4,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { synthesizeProposal } from '@/lib/proposalEngine';
 import { sendProposalEmail } from '@/lib/emailService';
+import { getAdminSessionFromRequest } from '@/lib/adminSession';
+import { verifyEmailVerificationToken } from '@/lib/emailOtp';
 
 export async function GET(req: NextRequest) {
   try {
+    const adminSession = getAdminSessionFromRequest(req);
+    if (!adminSession) {
+      return NextResponse.json(
+        { error: 'Administrator authorization is required to send test proposals.' },
+        { status: 401 }
+      );
+    }
     const searchParams = req.nextUrl.searchParams;
     const recipientEmail = searchParams.get('to') || 'shankar.952152@gmail.com';
     const format = (searchParams.get('format') as 'plain' | 'html' | 'both') || 'both';
@@ -63,6 +72,14 @@ export async function POST(req: NextRequest) {
 
     if (!recipientEmail || !recipientEmail.includes('@')) {
       return NextResponse.json({ error: 'Valid "to" email address required.' }, { status: 400 });
+    }
+
+    const adminSession = getAdminSessionFromRequest(req);
+    if (!adminSession && !verifyEmailVerificationToken(body.emailVerificationToken, String(recipientEmail))) {
+      return NextResponse.json(
+        { error: 'Email verification via OTP or admin sign-in is required before sending a proposal.' },
+        { status: 403 }
+      );
     }
 
     const testProposal = synthesizeProposal({

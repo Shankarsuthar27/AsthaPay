@@ -25,6 +25,7 @@ interface VerifiedEmailPayload {
 const sendHistoryMap = new Map<string, { count: number; windowStart: number; lastSentAt: number }>();
 const failedAttemptsMap = new Map<string, { count: number; exp: number }>();
 const consumedNoncesMap = new Map<string, number>();
+const usedVerificationNoncesMap = new Map<string, number>();
 
 function cleanupMaps(now: number): void {
   if (sendHistoryMap.size > 500) {
@@ -40,6 +41,11 @@ function cleanupMaps(now: number): void {
   if (consumedNoncesMap.size > 500) {
     for (const [k, exp] of consumedNoncesMap.entries()) {
       if (exp <= now) consumedNoncesMap.delete(k);
+    }
+  }
+  if (usedVerificationNoncesMap.size > 500) {
+    for (const [k, exp] of usedVerificationNoncesMap.entries()) {
+      if (exp <= now) usedVerificationNoncesMap.delete(k);
     }
   }
 }
@@ -273,11 +279,42 @@ export function verifyEmailVerificationToken(
 
   if (
     payload.purpose !== 'demo_email_verified' ||
+    !payload.nonce ||
     typeof payload.exp !== 'number' ||
     payload.exp <= Date.now()
   ) {
     return false;
   }
 
+  if (usedVerificationNoncesMap.has(payload.nonce)) {
+    return false;
+  }
+
   return payload.email === normalizeEmail(email);
+}
+
+export function consumeEmailVerificationToken(
+  verificationToken: string | undefined | null,
+  email: string
+): boolean {
+  if (!verificationToken) return false;
+  const payload = verifySignedPayload<VerifiedEmailPayload>(verificationToken);
+  if (!payload) return false;
+
+  const now = Date.now();
+  cleanupMaps(now);
+
+  if (
+    payload.purpose !== 'demo_email_verified' ||
+    !payload.nonce ||
+    typeof payload.exp !== 'number' ||
+    payload.exp <= now ||
+    payload.email !== normalizeEmail(email) ||
+    usedVerificationNoncesMap.has(payload.nonce)
+  ) {
+    return false;
+  }
+
+  usedVerificationNoncesMap.set(payload.nonce, payload.exp);
+  return true;
 }
